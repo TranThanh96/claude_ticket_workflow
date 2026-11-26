@@ -8,7 +8,6 @@ except where a test specifically wants to check the AGENTS.md merge-vs-overwrite
 """
 from __future__ import annotations
 
-import json
 import os
 import shutil
 import subprocess
@@ -45,9 +44,6 @@ class Project:
     def status(self, *args: str) -> subprocess.CompletedProcess:
         return self.sh("python3", "scripts/tasks_status.py", *args, check=False)
 
-    def exchange_status(self, *args: str) -> subprocess.CompletedProcess:
-        return self.sh("python3", "scripts/exchange_status.py", *args, check=False)
-
 
 class TemplateTestCase(unittest.TestCase):
     def setUp(self) -> None:
@@ -75,21 +71,24 @@ class TemplateTestCase(unittest.TestCase):
         body = "---\n" + "\n".join(f"{k}: {v}" for k, v in fm.items()) + "\n---\nbody\n"
         self.p.write(f".claude/tasks/{feature}/{ticket_id}-ticket.md", body)
 
-    def write_exchange(self, feature: str, ticket_slug: str, **fields) -> None:
-        data = {"ticket_path": f".claude/tasks/{feature}/{ticket_slug}.md", "stage": "plan",
-                 "plan_round": 1, "turn": "delegate", "outcome": None, "skeleton_paths": [],
-                 "test_paths": [], "approved_plan": None, "request": {}, "response": None,
-                 "history": [], "updated_at": "2026-01-01T00:00:00Z", **fields}
-        self.p.write(f".claude/tasks/{feature}/{ticket_slug}.exchange.json", json.dumps(data))
-
 
 class TestInstaller(TemplateTestCase):
     def test_fresh_install_creates_workflow_files(self):
         for rel in ("AGENTS.md", ".claude/rules/workflow.md", ".claude/routing.example.json",
-                    "scripts/tasks_status.py", "scripts/exchange_status.py", "scripts/_table.py",
-                    ".agents/skills/exchange-check/SKILL.md", ".claude/skills/to-tickets/SKILL.md",
-                    ".claude/skills/implementation/SKILL.md", ".claude/skills/ticket-review/SKILL.md"):
+                    "scripts/tasks_status.py", "scripts/_table.py", ".claude/skills/to-tickets/SKILL.md",
+                    ".claude/skills/run-tickets/SKILL.md", ".claude/skills/spec-review/SKILL.md",
+                    ".claude/skills/tdd/tests.md", ".claude/skills/domain-modeling/ADR-FORMAT.md",
+                    ".claude/skills/implementation/SKILL.md"):
             self.assertTrue((self.p.root / rel).is_file(), rel)
+        for rel in ("scripts/exchange_status.py", ".agents/skills/exchange-check/SKILL.md",
+                    ".claude/skills/watch-delegate/SKILL.md", ".claude/skills/ticket-review/SKILL.md"):
+            self.assertFalse((self.p.root / rel).exists(), rel)
+
+    def test_every_template_skill_file_is_installed(self):
+        shipped = {str(f.relative_to(TEMPLATE)) for f in (TEMPLATE / ".claude").rglob("*")
+                   if f.is_file() and "__pycache__" not in f.parts}
+        missing = sorted(rel for rel in shipped if not (self.p.root / rel).is_file())
+        self.assertEqual(missing, [], "add these to FILES/TEMPLATE_OWNED in install.sh")
 
     def test_warns_when_memory_bank_is_missing(self):
         self.assertIn("no .claude/memory/ found", self.install.stderr)
@@ -140,6 +139,32 @@ class TestUpgrade(TemplateTestCase):
         self.assertEqual((self.p.root / self.SKILL).read_text(), "# my local edit\n")
 
 
+    OBSOLETE = ".agents/skills/exchange-check/SKILL.md"
+
+    def test_upgrade_removes_obsolete_files(self):
+        self.p.write(self.OBSOLETE, "# from an old version\n")
+        self.p.commit("old install")
+        res = self.run_installer("--upgrade")
+        self.assertEqual(res.returncode, 0, res.stderr)
+        self.assertIn(f"- {self.OBSOLETE}", res.stdout)
+        self.assertFalse((self.p.root / ".agents").exists())
+
+    def test_upgrade_keeps_obsolete_files_with_uncommitted_changes(self):
+        self.p.write(self.OBSOLETE, "# from an old version\n")
+        self.p.commit("old install")
+        self.p.write(self.OBSOLETE, "# my local edit\n")
+        res = self.run_installer("--upgrade")
+        self.assertIn(f"! {self.OBSOLETE}", res.stdout)
+        self.assertTrue((self.p.root / self.OBSOLETE).is_file())
+
+    def test_plain_install_leaves_obsolete_files_alone(self):
+        self.p.write(self.OBSOLETE, "# from an old version\n")
+        self.p.commit("old install")
+        res = self.run_installer()
+        self.assertEqual(res.returncode, 0, res.stderr)
+        self.assertTrue((self.p.root / self.OBSOLETE).is_file())
+
+
 class TestTasksStatus(TemplateTestCase):
     def status(self, *args: str) -> subprocess.CompletedProcess:
         return self.p.status(*args)
@@ -177,65 +202,6 @@ class TestTasksStatus(TemplateTestCase):
         self.p.write(".claude/tasks/demo/SPEC.md", "# Spec\n")
         self.p.write(".claude/tasks/_archive/old-feature/01-ticket.md",
                      "---\nid: 01\ntitle: old\nstatus: done\n---\n")
-        out = self.status().stdout
-        self.assertIn("demo", out)
-        self.assertNotIn("old-feature", out)
-
-
-class TestExchangeStatus(TemplateTestCase):
-    def status(self, *args: str) -> subprocess.CompletedProcess:
-        return self.p.exchange_status(*args)
-
-    def test_silent_without_tasks_dir(self):
-        res = self.status()
-        self.assertEqual(res.returncode, 0)
-        self.assertIn("no exchange files found", res.stdout)
-
-    def test_lists_and_filters_by_turn(self):
-        self.write_exchange("demo", "01-ticket", turn="delegate")
-        self.write_exchange("demo", "02-ticket", turn="claude")
-        out = self.status().stdout
-        self.assertIn("01-ticket", out)
-        self.assertIn("02-ticket", out)
-        delegate_only = self.status("--turn", "delegate").stdout
-        self.assertIn("01-ticket", delegate_only)
-        self.assertNotIn("02-ticket", delegate_only)
-
-    def test_filters_by_feature(self):
-        self.write_exchange("demo-a", "01-ticket")
-        self.write_exchange("demo-b", "01-ticket")
-        out = self.status("--feature", "demo-a").stdout
-        self.assertIn("demo-a", out)
-        self.assertNotIn("demo-b", out)
-
-    def test_duplicate_turn_is_an_error(self):
-        self.write_exchange("demo", "01-ticket", turn="delegate")
-        self.write_exchange("demo", "02-ticket", turn="delegate")
-        res = self.status("--turn", "delegate")
-        self.assertEqual(res.returncode, 1)
-        self.assertIn("more than one exchange file has turn", res.stdout)
-
-    def test_paths_only_prints_bare_path(self):
-        self.write_exchange("demo", "01-ticket", turn="delegate")
-        out = self.status("--turn", "delegate", "--paths-only").stdout.strip()
-        self.assertEqual(out, ".claude/tasks/demo/01-ticket.exchange.json")
-
-    def test_filter_with_no_match_says_so_distinctly(self):
-        self.write_exchange("demo", "01-ticket", turn="claude")
-        out = self.status("--turn", "delegate").stdout
-        self.assertIn("no exchange files match this filter", out)
-        self.assertNotIn("no exchange files found.", out)
-
-    def test_malformed_json_is_an_error(self):
-        self.p.write(".claude/tasks/demo/01-ticket.exchange.json", "{not json")
-        res = self.status()
-        self.assertEqual(res.returncode, 1)
-        self.assertIn("failed to parse as JSON", res.stdout)
-
-    def test_archived_files_are_ignored(self):
-        self.write_exchange("demo", "01-ticket")
-        self.p.write(".claude/tasks/_archive/old-feature/01-ticket.exchange.json",
-                     json.dumps({"turn": "delegate"}))
         out = self.status().stdout
         self.assertIn("demo", out)
         self.assertNotIn("old-feature", out)

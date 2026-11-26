@@ -8,11 +8,10 @@
 #   INIT_TICKET_WORKFLOW_TEMPLATE  path to this template repo (default: the directory
 #                                  this script lives in)
 #
-# Spec-first planning for large features, and tickets you can delegate to Claude or any
-# external coding CLI you run yourself (Codex, Antigravity, ...): grilling / to-spec /
-# to-tickets / watch-delegate / implementation / tdd / debugging / ticket-review, plus
-# AGENTS.md, scripts/tasks_status.py, scripts/exchange_status.py, and
-# .agents/skills/exchange-check/SKILL.md.
+# Spec-first planning for large features, and tickets the Main Agent dispatches to Claude
+# subagents (sequentially or in parallel worktrees): grilling / grill-with-docs / domain-modeling /
+# to-spec / to-tickets / run-tickets / implementation / tdd / codebase-design / debugging /
+# spec-review, plus AGENTS.md and scripts/tasks_status.py.
 #
 # This tier assumes the memory bank is already installed in the target (decisions.md,
 # patterns.md, troubleshooting.md — the workflow skills read and cite them). See
@@ -23,6 +22,8 @@
 # refreshes template-owned files unless they have uncommitted changes. AGENTS.md is
 # special-cased: if the target already has one, the template is staged as
 # AGENTS.md.template with a merge prompt, since a script can't safely merge markdown.
+# --upgrade also removes files earlier versions shipped and this one no longer does (OBSOLETE),
+# unless they have uncommitted changes.
 
 set -euo pipefail
 
@@ -59,18 +60,25 @@ FILES=(
   "AGENTS.md"
   ".claude/routing.example.json"
   ".claude/rules/workflow.md"
+  ".claude/skills/codebase-design/DEEPENING.md"
+  ".claude/skills/codebase-design/DESIGN-IT-TWICE.md"
+  ".claude/skills/codebase-design/SKILL.md"
+  ".claude/skills/debugging/SKILL.md"
+  ".claude/skills/domain-modeling/ADR-FORMAT.md"
+  ".claude/skills/domain-modeling/GLOSSARY-FORMAT.md"
+  ".claude/skills/domain-modeling/SKILL.md"
+  ".claude/skills/grill-with-docs/SKILL.md"
   ".claude/skills/grilling/SKILL.md"
+  ".claude/skills/implementation/SKILL.md"
+  ".claude/skills/run-tickets/SKILL.md"
+  ".claude/skills/spec-review/SKILL.md"
+  ".claude/skills/tdd/SKILL.md"
+  ".claude/skills/tdd/mocking.md"
+  ".claude/skills/tdd/tests.md"
   ".claude/skills/to-spec/SKILL.md"
   ".claude/skills/to-tickets/SKILL.md"
-  ".claude/skills/watch-delegate/SKILL.md"
-  ".claude/skills/implementation/SKILL.md"
-  ".claude/skills/tdd/SKILL.md"
-  ".claude/skills/debugging/SKILL.md"
-  ".claude/skills/ticket-review/SKILL.md"
   "scripts/tasks_status.py"
-  "scripts/exchange_status.py"
   "scripts/_table.py"
-  ".agents/skills/exchange-check/SKILL.md"
 )
 
 MERGE_FILES=("AGENTS.md")
@@ -78,18 +86,34 @@ MERGE_FILES=("AGENTS.md")
 TEMPLATE_OWNED=(
   ".claude/routing.example.json"
   ".claude/rules/workflow.md"
+  ".claude/skills/codebase-design/DEEPENING.md"
+  ".claude/skills/codebase-design/DESIGN-IT-TWICE.md"
+  ".claude/skills/codebase-design/SKILL.md"
+  ".claude/skills/debugging/SKILL.md"
+  ".claude/skills/domain-modeling/ADR-FORMAT.md"
+  ".claude/skills/domain-modeling/GLOSSARY-FORMAT.md"
+  ".claude/skills/domain-modeling/SKILL.md"
+  ".claude/skills/grill-with-docs/SKILL.md"
   ".claude/skills/grilling/SKILL.md"
+  ".claude/skills/implementation/SKILL.md"
+  ".claude/skills/run-tickets/SKILL.md"
+  ".claude/skills/spec-review/SKILL.md"
+  ".claude/skills/tdd/SKILL.md"
+  ".claude/skills/tdd/mocking.md"
+  ".claude/skills/tdd/tests.md"
   ".claude/skills/to-spec/SKILL.md"
   ".claude/skills/to-tickets/SKILL.md"
-  ".claude/skills/watch-delegate/SKILL.md"
-  ".claude/skills/implementation/SKILL.md"
-  ".claude/skills/tdd/SKILL.md"
-  ".claude/skills/debugging/SKILL.md"
-  ".claude/skills/ticket-review/SKILL.md"
   "scripts/tasks_status.py"
-  "scripts/exchange_status.py"
   "scripts/_table.py"
+)
+
+# Shipped by earlier versions, dropped since: external-CLI delegation via exchange files, and the
+# watch-delegate / ticket-review skills (replaced by run-tickets / spec-review).
+OBSOLETE=(
+  "scripts/exchange_status.py"
   ".agents/skills/exchange-check/SKILL.md"
+  ".claude/skills/watch-delegate/SKILL.md"
+  ".claude/skills/ticket-review/SKILL.md"
 )
 
 # True when replacing the file could lose work: uncommitted or untracked
@@ -136,6 +160,21 @@ for file in "${FILES[@]}"; do
   created+=("$file")
 done
 
+removed=()
+if [[ $UPGRADE -eq 1 ]]; then
+  for file in "${OBSOLETE[@]}"; do
+    dst="$TARGET_DIR/$file"
+    [[ -f "$dst" ]] || continue
+    if has_local_changes "$file"; then
+      kept+=("$file")
+    else
+      rm "$dst"
+      rmdir -p "$(dirname "$dst")" 2>/dev/null || true
+      removed+=("$file")
+    fi
+  done
+fi
+
 chmod +x "$TARGET_DIR/scripts"/*.py 2>/dev/null || true
 
 echo "== claude_ticket_workflow install: $TARGET_DIR =="
@@ -149,6 +188,10 @@ fi
 if [[ $UPGRADE -eq 1 ]]; then
   echo "updated to the template's version (review with: git diff):"
   for f in "${updated[@]:-}"; do [[ -n "$f" ]] && echo "  ^ $f"; done
+  if [[ ${#removed[@]} -gt 0 ]]; then
+    echo "removed (no longer part of the template):"
+    for f in "${removed[@]}"; do echo "  - $f"; done
+  fi
   if [[ ${#kept[@]} -gt 0 ]]; then
     echo "NOT updated, the file has uncommitted changes (commit or stash them, then re-run):"
     for f in "${kept[@]}"; do echo "  ! $f"; done
@@ -172,5 +215,5 @@ EOF
 fi
 
 echo
-echo "Next: copy .claude/routing.example.json to .claude/routing.json (fill in codex/antigravity"
-echo "model names once you've used them)."
+echo "Next: copy .claude/routing.example.json to .claude/routing.json to tune which model"
+echo "implements each ticket complexity."

@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Shared table printer for tasks_status.py and exchange_status.py.
+"""Table printer used by tasks_status.py.
 
-Not a standalone tool — imported by the two status scripts, which each build their own
-rows and handle their own "nothing to show" message before calling this.
+Not a standalone tool — imported by tasks_status.py, which builds its own rows and
+handles its own "nothing to show" message before calling this.
 """
 from __future__ import annotations
 

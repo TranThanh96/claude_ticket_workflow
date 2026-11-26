@@ -1,24 +1,20 @@
 ---
 name: to-spec
-description: "Turn the current conversation into a spec: no interview, just synthesis of what you've already discussed. Writes to .claude/tasks/<feature-slug>/SPEC.md."
+description: "Turn the current conversation into a spec at .claude/tasks/<feature-slug>/SPEC.md: no interview, just synthesis of what you've already discussed."
 disable-model-invocation: true
-source: https://github.com/mattpocock/skills
-source_skill: skills/engineering/to-spec
-status: adapted
-license: MIT
 ---
 
 This skill takes the current conversation context and codebase understanding and produces a spec. Do NOT interview the user; just synthesize what you already know.
 
 ## Process
 
-1. Explore the repo to understand the current state of the codebase, if you haven't already. Respect any active decisions in `.claude/memory/decisions.md` and conventions in `.claude/memory/patterns.md` for the area you're touching.
+1. Explore the repo to understand the current state of the codebase, if you haven't already. Use the project's domain vocabulary from `GLOSSARY.md` (if it exists) throughout the spec, and respect any ADRs in `docs/adr/` in the area you're touching.
 
 2. Sketch out the seams at which you're going to test the feature. Existing seams should be preferred to new ones. Use the highest seam possible. If new seams are needed, propose them at the highest point you can. The fewer seams across the codebase, the better - the ideal number is one.
 
 Check with the user that these seams match their expectations.
 
-3. Write the spec using the template below to `.claude/tasks/<feature-slug>/SPEC.md` (create the feature folder if it doesn't exist yet — pick a short, dash-cased slug for the feature).
+3. Pick a short kebab-case `<feature-slug>` and write the spec to `.claude/tasks/<feature-slug>/SPEC.md` using the template below. List the seams you agreed in step 2 under **Testing Decisions**: the implementer subagents test at exactly those seams.
 
 <spec-template>
 
@@ -75,28 +71,3 @@ A description of the things that are out of scope for this spec.
 Any further notes about the feature.
 
 </spec-template>
-
-### 4. Recommend the next step, and tell the user how to pick it
-
-Estimate size from what you just wrote: count the modules/seams named in **Implementation
-Decisions**, and whether **Out of Scope** implies a wide-refactor / expand-contract sequence
-(see `to-tickets`'s vertical-slice rules). Treat this as a signal, not a hard rule — say so if
-you're unsure.
-
-Report the recommendation and give the user the exact phrase for each path, so they don't have
-to remember `.claude/rules/workflow.md`'s routing table themselves:
-
-- **Looks small** (one seam/module, fits a single context window): "This looks small enough to
-  implement directly — say **'implement it directly'** to proceed that way, or **'cut tickets
-  first'** if you'd rather go through `/to-tickets` anyway."
-- **Looks large** (multiple seams/modules, or needs expand-contract): "This looks big enough to
-  cut into tickets first — run **`/to-tickets`** to continue that way, or say **'implement it
-  directly'** if you want to skip ticket-cutting despite the size. Note: without tickets there's
-  no per-ticket checkpoint, so running out of context mid-implementation leaves nothing to
-  resume from."
-
-If the user picks **'implement it directly'** (whichever recommendation you gave): implement
-using `tdd` at the seams named in **Testing Decisions**, skipping `to-tickets` entirely — do not
-force the ticket-shaped steps of `implementation`'s SKILL.md (there is no ticket file, so no
-`status` field to check). Once done, run `ticket-review` pointing it at this `SPEC.md` as the
-spec source (it already falls back to `SPEC.md` when no ticket path exists).

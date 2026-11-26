@@ -1,6 +1,6 @@
 ---
 name: implementation
-description: "Implement one ticket from .claude/tasks/, whether you're a Claude subagent, or a human running an external CLI (Codex, Antigravity, or anything else) yourself."
+description: "Implement one ticket from .claude/tasks/ test-first, as the implementer subagent /run-tickets dispatched, and report back DONE / BLOCKED / PARTIAL."
 disable-model-invocation: true
 source: https://github.com/mattpocock/skills
 source_skill: skills/engineering/implement
@@ -11,94 +11,45 @@ note: "The BLOCKED report and Implementation Report templates below are this pro
 
 # Implementation
 
-Implement the work described by one ticket at `.claude/tasks/<feature-slug>/NN-slug.md`.
+Implement the ticket you were pointed at (`.claude/tasks/<feature-slug>/NN-slug.md`).
 
 ## Boundary
 
-You are a Coding Agent, not the Main Agent. Do not invoke `grilling`, `to-spec` or `to-tickets`
-yourself, even if they're available to you — those decisions belong to whoever created this ticket.
-If the ticket or the code is ambiguous, stop and emit a **BLOCKED** report instead of guessing.
+You are an implementer, not the Main Agent. You implement one ticket and report back. Don't run
+`grilling`, `to-spec`, `to-tickets`, `run-tickets` or `spec-review`; those belong to the Main Agent.
+Never edit the ticket file or `SPEC.md`.
 
-If you are not Claude Code (Codex, Antigravity, or anything else), also explicitly read
-`.claude/rules/core-rules.md`, `.claude/rules/coding-guidelines.md`, and `.claude/skills/tdd/SKILL.md`
-now — only Claude Code auto-loads the first two or can invoke the third as a skill. You don't have a
-`tdd` skill of your own (your own skill surface is whatever you defined under `.agents/skills/`,
-e.g. `exchange-check`); `.claude/skills/tdd/SKILL.md` is a plain file to read and follow, not a
-command to look for on your own side.
+The user isn't watching this session. Anything that needs a decision goes into a **BLOCKED**
+report, never a guess.
 
-## Two modes
+## Before you start
 
-Check the ticket's `status` before doing anything else:
-
-- **`plan-pending`** — you were dispatched for a **plan request**, not implementation. Read the
-  ticket and the skeleton/tests you were pointed at, then reply with a plan only: (a) your approach,
-  in prose, (b) the files/seams you expect to touch, (c) risks or points you're unsure of, (d) how
-  you'll verify the change. No code in the reply. Stop there — do not touch the codebase.
-- **`plan-approved`**, or a `trivial`/`small` ticket with no plan step — implement, following the
-  Process below.
-
-## Where your reply goes
-
-If you were dispatched via an **exchange file** (`.claude/tasks/<feature-slug>/NN-slug.exchange.json`
-— this is how `watch-delegate`'s `<exchange-protocol>` dispatches to an external CLI), read the round's
-brief from its `request` field, do the work, then write your reply into its `response` field
-matching the schema that section describes and set `turn: "claude"` — leave `history` alone, that's
-the Main Agent's to manage when it decides whether this round is closed. Don't also reply in chat —
-no one is reading it. Never touch the ticket file's frontmatter and never commit anything
-yourself — the Main Agent owns both, once it reads your `response`. A BLOCKED outcome still goes
-into `response`: fold this doc's "If you get blocked" template into a `blocked_reason` string as one
-prose block, with `status: "BLOCKED"`.
-
-If there's no exchange file (you're a Claude subagent returning a result, or a human running this
-yourself and reporting in chat), use the markdown templates below instead, and follow every step of
-the Process below, including flipping the ticket's status and committing.
+1. Read the ticket in full, then `SPEC.md` next to it, especially **Testing Decisions**.
+2. Read `GLOSSARY.md` (if it exists) and the ADRs in `docs/adr/` for the area you're touching.
+3. **Parallel mode**: confirm your worktree is based on the integration branch named in your
+   prompt. If it isn't, reset onto that branch's tip.
 
 ## Process
 
-1. Read the ticket file in full, then every entry its **Context to read** section cites.
-2. Inspect the current code at the seams the ticket touches. If the ticket was dispatched with a
-   skeleton and pre-written tests, they define the seams — don't invent or renegotiate one.
-3. Use `tdd` at the seams the ticket already names, filling in the given skeleton bodies. If the
-   ticket doesn't name them and the interface shape itself is in question, that's not yours to
-   resolve — emit a BLOCKED report (see below) instead of picking a seam yourself.
-4. **Never edit a test file you were given.** If you believe one is wrong, stop and emit a BLOCKED
-   report explaining why — don't work around it and don't change it yourself. Only the Main Agent
-   writes tests here as a rule — the one exception is a seam the approved plan already named as
-   implementation-emergent (something you can only get right once you're actually wiring the code,
-   like exact call ordering): write that test now, but declare it in `new_tests` (exchange-file
-   dispatch) or call it out explicitly in your report (chat dispatch), never silently inside
-   `files_changed` — it's flagged for a reason, the Main Agent reviews it specifically before
-   accepting. If a seam needs a test that isn't already there and the plan *didn't* name it as this
-   kind of exception, that's a BLOCKED report, not something to add yourself.
-5. **Stay inside the approved plan's declared files/seams and approach.** If you discover mid-task
-   that you need to touch something outside that scope, or need a materially different approach,
-   stop and emit a BLOCKED report *before* making that change — don't do it first and mention it in
-   the final report. Restructuring inside an already-approved seam (helper functions, naming, loop
-   style — anything the plan never specified) doesn't need this; only leaving the declared scope
-   does.
-6. Implement the smallest correct change. Avoid unrelated refactoring.
-7. Run typechecking regularly, single test files regularly, and the full test suite once at the end.
-8. Self-review, then use `ticket-review` (not the built-in `/code-review` — that one hunts bugs;
-   `ticket-review` checks this diff against the ticket and this repo's conventions).
-9. Flip the ticket's frontmatter to `status: done` (or `blocked`, see below) — **skip this step if
-   you were dispatched via an exchange file**; the Main Agent does it once it reads your `response`.
-10. Commit your work to the current branch — **skip this step too under an exchange-file
-    dispatch**, same reason. Reference the ticket's path in the commit message (e.g. a trailer like
-    `Ticket: .claude/tasks/<feature-slug>/NN-slug.md`) — `ticket-review`'s first move is to look for
-    exactly that in the commit log before falling back to asking the user.
-11. Report back using the template below.
+1. Use `tdd` to build the ticket, at the seams the ticket lists. Those seams were already agreed
+   with the user in `SPEC.md`: that is the confirmation `tdd` asks for, so don't stop to ask again.
+   If the ticket needs a test at a seam `SPEC.md` doesn't name, that's a BLOCKED report, not a seam
+   to invent.
+2. Stay inside the ticket's scope. If you find you need to change something outside it, or take a
+   materially different approach than the spec describes, stop and report BLOCKED *before* making
+   that change.
+3. Implement the smallest correct change. Avoid unrelated refactoring: refactoring happens at
+   review time.
+4. Run typechecking and single test files regularly, and the full test suite once at the end.
+5. **Parallel mode**: merge the integration branch tip into your branch, and re-run the tests.
+6. Commit to your branch (sequential mode: the integration branch you're on) with the trailer
+   `Ticket: .claude/tasks/<feature-slug>/NN-slug.md`.
+7. Reply with the report below. That reply is everything the Main Agent gets from you.
 
 ## If you get blocked
 
-Ambiguity in requirements or architecture, a test you believe is wrong, or a need to leave the
-approved plan's scope — not a capability limit — is a decision for the Main Agent, never yours to
-make silently. Set the ticket's `status: blocked` and report — **skip the status flip if you were
-dispatched via an exchange file**; fold this whole report into `response`'s `blocked_reason` string
-instead, per "Where your reply goes" above. **If you're a Claude subagent (no exchange file),** also
-append this whole report verbatim to the ticket's `## Plan History` section (create it if absent)
-before returning — you're the only one who will ever see this report; the Main Agent that reads your
-return value can act on it now, but nothing else persists it for `ticket-review` or a later session
-unless you write it here yourself:
+Ambiguity in requirements or architecture, a seam the spec doesn't name, or a need to leave the
+ticket's scope is a decision for the Main Agent, never yours to make silently. Stop and reply with:
 
 ```
 # BLOCKED
@@ -119,9 +70,9 @@ unless you write it here yourself:
 <anything you found in the code that bears on the decision>
 ```
 
-If instead you ran out of capability rather than clarity (e.g. you were run as a lighter model tier
-and couldn't complete the ticket), say so explicitly in the report below — the Main Agent may offer
-to retry you at a higher tier, but never escalates on your behalf without asking the user first.
+If instead you ran out of capability rather than clarity (the ticket was more than you could
+finish), say so plainly in the report below, with status PARTIAL. The Main Agent decides whether
+to retry it on a bigger model.
 
 ## Report back
 
@@ -138,19 +89,15 @@ DONE | BLOCKED | PARTIAL
 - ...
 
 ## Tests
-- ...
+- <test> — <seam it covers>
 
 ## Validation
-- lint: PASS | FAIL
 - typecheck: PASS | FAIL
 - tests: PASS | FAIL
 
-## Files Changed
-- ...
+## Commits
+- <sha> <subject>
 
 ## Concerns
-- ...
-
-## Follow-up
 - ...
 ```
