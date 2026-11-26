@@ -28,7 +28,8 @@ and earlier commits. Don't paste or summarise what a pointer already gives them.
 
 1. Read `.claude/tasks/<feature-slug>/SPEC.md` and every ticket file next to it. Run
    `python3 scripts/tasks_status.py --feature <feature-slug>`; stop and report if it shows errors
-   (for example a `depends_on` pointing nowhere).
+   (for example a `depends_on` pointing nowhere). From here on,
+   `python3 scripts/tasks_status.py --feature <feature-slug> --frontier` lists the frontier.
 2. **Resuming?** A ticket already `in-progress` means an earlier run was interrupted and its
    subagent is gone. Look for its leftovers (uncommitted changes, a worktree or branch named
    after the ticket), ask the user whether to keep or discard them, then treat it as `ready`.
@@ -99,12 +100,25 @@ When a subagent reports **DONE**, check it before accepting. A self-reported pas
 
 All pass → **parallel**: merge its branch into the integration branch and run the tests there
 once more. If the merge conflicts, hand it to a fresh merger subagent with both branch names and
-the ticket, then re-run the tests. **Both modes**: set `status: done`, and go back to step 4 for
-any tickets that just joined the frontier, straight away.
+the ticket, then re-run the tests. **Both modes**: set `status: done`, commit the ticket file
+yourself (`MEMORY_NUDGE=0 git commit .claude/tasks/<feature-slug>/`; memory waits for the end of
+the feature), and go back to step 4 for any tickets that just joined the frontier, straight away.
+
+A subagent that reports PARTIAL because a git hook rejected its commit can't fix that itself:
+bring the hook's output to the user and wait, don't bypass the hook.
 
 A check fails → send the subagent exactly what failed, with `SendMessage`, and wait for a new
 report. Same for a **PARTIAL** report. Count these rounds; after 3 on one ticket, stop and bring it
 to the user with what was tried.
+
+## Keeping your context small
+
+Every report, diff and test run lands in your context, and a long feature will fill it. Everything
+you need to carry on is on disk: the ticket files, `SPEC.md`, the integration branch. So after a
+ticket is `done` and committed, and no subagent is running, nothing is lost by compacting. At
+such a point, once several tickets have landed or the context is getting full, tell the user in
+one line that it's a good moment to `/compact`. After any compaction, manual or automatic, rerun
+step 1 (resuming) before dispatching again.
 
 ## 6. On BLOCKED
 

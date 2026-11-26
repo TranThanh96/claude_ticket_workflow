@@ -9,6 +9,7 @@ except where a test specifically wants to check the AGENTS.md merge-vs-overwrite
 from __future__ import annotations
 
 import os
+import re
 import shutil
 import subprocess
 import tempfile
@@ -184,6 +185,17 @@ class TestTasksStatus(TemplateTestCase):
         self.assertIn("02", ready_only)
         self.assertNotIn("done", ready_only)
 
+    def test_frontier_is_ready_tickets_with_all_blockers_done(self):
+        self.write_ticket("demo", "01", status="done")
+        self.write_ticket("demo", "02", status="ready", depends_on="[01]")
+        self.write_ticket("demo", "03", status="ready", depends_on="[01, 02]")
+        self.write_ticket("demo", "04", status="in-progress")
+        self.write_ticket("other", "05", status="ready", depends_on="[06]")
+        self.write_ticket("other", "06", status="ready")
+        rows = self.status("--frontier").stdout.splitlines()[1:]
+        ids = sorted(line.split()[1] for line in rows if line.strip() and not line.startswith("-"))
+        self.assertEqual(ids, ["02", "06"])
+
     def test_filters_by_feature(self):
         self.write_ticket("demo-a", "01")
         self.write_ticket("demo-b", "01")
@@ -205,6 +217,38 @@ class TestTasksStatus(TemplateTestCase):
         out = self.status().stdout
         self.assertIn("demo", out)
         self.assertNotIn("old-feature", out)
+
+
+class TestSkillReferences(unittest.TestCase):
+    """Every skill a file names must exist, so a rename or removal can't leave a dangling name."""
+
+    OTHER_LAYERS = {"update-memory-bank", "memory-audit", "session-recap", "init-agent"}
+    BUILT_INS = {"code-review", "compact", "clear"}
+    NOT_SKILLS = {"in-progress"}  # backticked hyphenated words that aren't skill names
+    SLASH = re.compile(r"(?<![\w.~/<`-])`?/([a-z][a-z0-9-]+)")
+    BACKTICKED = re.compile(r"`([a-z][a-z0-9]*(?:-[a-z0-9]+)+)`")
+
+    @staticmethod
+    def prose_lines(path: Path):
+        fenced = False
+        for n, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+            if line.lstrip().startswith("```"):
+                fenced = not fenced
+            elif not fenced:
+                yield n, line
+
+    def test_named_skills_exist(self):
+        skills = {d.name for d in (TEMPLATE / ".claude" / "skills").iterdir() if d.is_dir()}
+        known = skills | self.OTHER_LAYERS | self.BUILT_INS
+        files = sorted((TEMPLATE / ".claude").rglob("*.md")) + [TEMPLATE / "AGENTS.md"]
+        dangling = []
+        for path in files:
+            for n, line in self.prose_lines(path):
+                names = set(self.SLASH.findall(line))
+                names |= set(self.BACKTICKED.findall(line)) - self.NOT_SKILLS
+                dangling += [f"{path.relative_to(TEMPLATE)}:{n}: {name}"
+                             for name in sorted(names - known)]
+        self.assertEqual(dangling, [])
 
 
 if __name__ == "__main__":

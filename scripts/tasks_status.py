@@ -2,8 +2,12 @@
 """List ticket status across .claude/tasks/ without opening every ticket file.
 
   python3 scripts/tasks_status.py                    # every ticket, every feature
-  python3 scripts/tasks_status.py --status ready      # only tickets with no blocker left
+  python3 scripts/tasks_status.py --status blocked    # only tickets with this status
+  python3 scripts/tasks_status.py --frontier          # tickets that can start now
   python3 scripts/tasks_status.py --feature user-auth # only one feature folder
+
+The frontier is every `ready` ticket whose `depends_on` are all `done`. A
+`ready` ticket isn't necessarily in it: it may still be waiting on a blocker.
 
 Also validates that every `depends_on` id resolves to a real ticket in the same
 feature folder; a dangling id is printed as an ERROR and the exit code is 1.
@@ -74,6 +78,12 @@ def check_dangling_deps(tickets: list[dict]) -> list[str]:
     return errors
 
 
+def frontier(tickets: list[dict]) -> list[dict]:
+    done = {(t["feature"], t["id"]) for t in tickets if t["status"] == "done"}
+    return [t for t in tickets if t["status"] == "ready"
+            and all((t["feature"], dep) in done for dep in t["depends_on"] or [])]
+
+
 def print_table(tickets: list[dict]) -> None:
     if not tickets:
         print("tasks-status: no tickets found.")
@@ -91,6 +101,8 @@ def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--status", help="only tickets with this status")
     ap.add_argument("--feature", help="only this feature-slug folder")
+    ap.add_argument("--frontier", action="store_true",
+                    help="only ready tickets whose depends_on are all done")
     args = ap.parse_args()
 
     if not TASKS.is_dir():
@@ -100,7 +112,7 @@ def main() -> int:
     tickets = load_tickets(TASKS)
     errors = check_dangling_deps(tickets)
 
-    shown = tickets
+    shown = frontier(tickets) if args.frontier else tickets
     if args.status:
         shown = [t for t in shown if t["status"] == args.status]
     if args.feature:

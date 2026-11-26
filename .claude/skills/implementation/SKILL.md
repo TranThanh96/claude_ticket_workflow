@@ -16,8 +16,10 @@ Implement the ticket you were pointed at (`.claude/tasks/<feature-slug>/NN-slug.
 ## Boundary
 
 You are an implementer, not the Main Agent. You implement one ticket and report back. Don't run
-`grilling`, `to-spec`, `to-tickets`, `run-tickets` or `spec-review`; those belong to the Main Agent.
-Never edit the ticket file or `SPEC.md`.
+`grilling`, `to-spec`, `to-tickets`, `run-tickets`, `spec-review` or `update-memory-bank`; those
+belong to the Main Agent. Never edit the ticket file, `SPEC.md` or `.claude/memory/`.
+
+A git hook may suggest updating memory when you commit: ignore it, that's the Main Agent's job.
 
 The user isn't watching this session. Anything that needs a decision goes into a **BLOCKED**
 report, never a guess.
@@ -43,7 +45,10 @@ report, never a guess.
 4. Run typechecking and single test files regularly, and the full test suite once at the end.
 5. **Parallel mode**: merge the integration branch tip into your branch, and re-run the tests.
 6. Commit to your branch (sequential mode: the integration branch you're on) with the trailer
-   `Ticket: .claude/tasks/<feature-slug>/NN-slug.md`.
+   `Ticket: .claude/tasks/<feature-slug>/NN-slug.md`. Stage only the files you changed, by path:
+   never `git add -A` or `git add .`, which would sweep in the Main Agent's ticket edits. Commit
+   with `MEMORY_NUDGE=0 git commit ...`. If a git hook rejects the commit, don't bypass it
+   (`--no-verify`, `SKIP=`): report PARTIAL with the hook's output.
 7. Reply with the report below. That reply is everything the Main Agent gets from you.
 
 ## If you get blocked

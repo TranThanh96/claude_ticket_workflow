@@ -130,7 +130,7 @@ Review happens once per feature, not per ticket (as in upstream's `implement-spe
 the main agent's own checks and the tests are the gate; the Spec axis only means something against
 the whole `SPEC.md`.
 
-`scripts/tasks_status.py` shows ticket status without opening every file. "update memory" (from
+`scripts/tasks_status.py` shows ticket status without opening every file (`--frontier`: only the tickets that can start now). "update memory" (from
 the memory-bank layer) archives a feature's tickets to `.claude/tasks/_archive/` once every ticket
 in it is `done`.
 
